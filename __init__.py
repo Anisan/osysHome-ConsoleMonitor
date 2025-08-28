@@ -39,7 +39,7 @@ class ConsoleMonitor(BasePlugin):
 
         # Состояние мониторинга
         self.is_monitoring = False
-        self.is_send_data = False
+        self.is_send_data = True
 
         # Буфер для хранения вывода
         self.output_buffer = []
@@ -61,7 +61,7 @@ class ConsoleMonitor(BasePlugin):
     def initialization(self):
         """Инициализация плагина"""
         self.logger.info("System Console Monitor plugin initialized")
-        self.start_console_monitoring()
+        # self.start_console_monitoring()
 
     def start_console_monitoring(self):
         """Запуск максимального мониторинга консоли"""

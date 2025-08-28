@@ -136,17 +136,21 @@
     } )
       
     function parseLogEntry(text) {  
-        const match = text.match(logRegex);  
+        const lines = text.split('\n');  
+        const firstLine = lines[0]; 
+        const match = firstLine.match(logRegex);  
           
         if (match) {  
             const [, time, milliseconds, level, module, message] = match;  
             const fullTime = milliseconds ? `${time}.${milliseconds}` : time;  
-              
+            const fullMessage = lines.length > 1 ?   
+                message + '\n' + lines.slice(1).join('\n') :   
+                message;  
             return {  
                 time: fullTime,  
                 level: level,  
                 module: module,  
-                message: message.trim(),  
+                message: fullMessage.trim(),  
                 isParsed: true  
             };  
         }  
@@ -197,6 +201,16 @@
             consoleDisplay.scrollTop = consoleDisplay.scrollHeight;  
         }  
     }   
+
+    document.addEventListener('DOMContentLoaded', function() {  
+        const existingEntries = document.querySelectorAll('.console-entry[data-raw]');  
+        existingEntries.forEach(function(entryDiv) {  
+            const rawText = entryDiv.getAttribute('data-raw');  
+            const parsed = parseLogEntry(rawText);  
+            entryDiv.innerHTML = formatLogEntry(parsed);  
+            entryDiv.removeAttribute('data-raw');  
+        });  
+    }); 
       
     function clearConsole() {  
         consoleDisplay.innerHTML = '';  
