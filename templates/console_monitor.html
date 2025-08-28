@@ -1,0 +1,245 @@
+{% extends "layouts/module_admin.html" %}  
+  
+{% block title %} {{ _('Console Monitor')}} {% endblock %}  
+  
+{% block stylesheets %}  
+<style>  
+    .console-output {  
+        background-color: #1e1e1e;  
+        color: #d4d4d4;  
+        font-family: var(--bs-font-monospace);  
+        font-size: 0.875rem;  
+        line-height: 1.4;  
+        height: calc(100vh - 200px);
+    } 
+
+    .console-entry:hover {  
+        background-color: rgba(255,255,255,0.05);  
+    }  
+      
+    /* Стили для разных частей лога */  
+    .log-timestamp {  
+        color: #569cd6;  
+        font-weight: 700;  
+    }  
+      
+    .log-level {  
+        font-weight: bold;  
+        padding: 2px 4px;  
+        border-radius: 3px;  
+        font-size: 0.75rem;  
+    }  
+      
+    .log-level.DEBUG {  
+        color: #6c757d;  
+        background-color: rgba(108, 117, 125, 0.2);  
+    }  
+      
+    .log-level.INFO {  
+        color: #0dcaf0;  
+        background-color: rgba(13, 202, 240, 0.2);  
+    }  
+      
+    .log-level.WARNING {  
+        color: #ffc107;  
+        background-color: rgba(255, 193, 7, 0.2);  
+    }  
+      
+    .log-level.ERROR {  
+        color: #dc3545;  
+        background-color: rgba(220, 53, 69, 0.2);  
+    }  
+      
+    .log-module {  
+        color: #20c997;  
+        font-weight: 600;  
+    }  
+      
+    .log-message {  
+        color: #f8f9fa;  
+    }  
+
+    .monitoring-status {  
+        display: inline-block;  
+        padding: 4px 8px;  
+        border-radius: 4px;  
+        font-size: 12px;  
+        font-weight: bold;  
+    }  
+    .monitoring-active {  
+        background-color: #28a745;  
+        color: white;  
+    }  
+    .monitoring-inactive {  
+        background-color: #dc3545;  
+        color: white;  
+    }  
+</style>  
+{% endblock stylesheets %}  
+
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="ConsoleMonitor">{{ _('Console Monitor')}}</a></li>
+{% endblock %}
+  
+{% block module %}  
+<div class="card h-100 d-flex flex-column">  
+    <div class="card-header d-flex justify-content-between align-items-center flex-shrink-0">  
+        <h5>{{ _('Console Monitor') }}   
+            <span class="monitoring-status {% if is_monitoring %}monitoring-active{% else %}monitoring-inactive{% endif %}" id="status-badge">  
+                {% if is_monitoring %}{{ _('ACTIVE') }}{% else %}{{ _('INACTIVE') }}{% endif %}  
+            </span>  
+        </h5>  
+        <div class="card-header-right">  
+            <button class="btn btn-sm btn-outline-warning" onclick="toggleMonitoring()" id="toggleBtn">  
+                <i class="feather icon-{% if is_monitoring %}pause{% else %}play{% endif %}"></i>   
+                {% if is_monitoring %}{{ _('Stop') }}{% else %}{{ _('Start') }}{% endif %}  
+            </button>  
+            <button class="btn btn-sm btn-outline-secondary" onclick="clearConsole()">  
+                <i class="feather icon-trash-2"></i> {{ _('Clear') }}  
+            </button>  
+            <button class="btn btn-sm btn-outline-primary" onclick="toggleAutoScroll()" id="scrollBtn">  
+                <i class="feather icon-arrow-down"></i> {{ _('Auto-scroll: ON') }}  
+            </button>  
+        </div>  
+    </div>  
+    <div class="card-body p-0 flex-fill d-flex flex-column overflow-hidden">  
+        <div class="console-output flex-fill overflow-auto p-3" id="console-display">  
+            {% for entry in output_data %}  
+            <div class="console-entry mb-1 lh-sm" data-raw="{{ entry.text }}">  
+                <!-- Содержимое будет заполнено JavaScript -->  
+            </div>   
+            {% endfor %}  
+        </div>  
+    </div>  
+</div>  
+{% endblock %}  
+  
+{% block javascripts %}  
+<script>  
+    let autoScroll = true;  
+    const consoleDisplay = document.getElementById('console-display');  
+
+    // Регулярное выражение для парсинга логов osysHome  
+    const logRegex = /^(\d{2}:\d{2}:\d{2})(?:\.(\d{3}))?\[(\w+)\]\[([^\]]+)\]\s+(.*)$/;  
+    
+      
+    // WebSocket обработчик  
+    document.addEventListener('DOMContentLoaded', function() {
+        socket.on('connect', function() {
+            socket.emit('subscribeData',["ConsoleMonitor"]);
+        });
+        socket.on('ConsoleMonitor', function(data) {  
+            if (data.operation === 'console_output') {  
+                addConsoleEntry(data.data);  
+            }  
+        });  
+    } )
+      
+    function parseLogEntry(text) {  
+        const match = text.match(logRegex);  
+          
+        if (match) {  
+            const [, time, milliseconds, level, module, message] = match;  
+            const fullTime = milliseconds ? `${time}.${milliseconds}` : time;  
+              
+            return {  
+                time: fullTime,  
+                level: level,  
+                module: module,  
+                message: message.trim(),  
+                isParsed: true  
+            };  
+        }  
+          
+        // Если не удалось распарсить, возвращаем как есть  
+        return {  
+            text: text,  
+            isParsed: false  
+        };  
+    }  
+      
+    function formatLogEntry(parsed) {  
+        if (!parsed.isParsed) {  
+            return `<span class="log-message">${escapeHtml(parsed.text)}</span>`;  
+        }  
+          
+        return `  
+            <span class="log-timestamp me-2">${parsed.time}</span>  
+            <span class="log-level ${parsed.level} me-2">${parsed.level}</span>  
+            <span class="log-module me-2">[${parsed.module}]</span>  
+            <span class="log-message">${escapeHtml(parsed.message)}</span>  
+        `;  
+    }  
+      
+    function escapeHtml(text) {  
+        const div = document.createElement('div');  
+        div.textContent = text;  
+        return div.innerHTML;  
+    }  
+
+    function addConsoleEntry(entry) {  
+        const entryDiv = document.createElement('div');  
+        entryDiv.className = 'console-entry mb-1 lh-sm';  
+          
+        const parsed = parseLogEntry(entry.text);  
+        entryDiv.innerHTML = formatLogEntry(parsed);  
+          
+        consoleDisplay.appendChild(entryDiv);  
+          
+        // Ограничиваем количество записей  
+        const entries = consoleDisplay.children;  
+        if (entries.length > 1000) {  
+            consoleDisplay.removeChild(entries[0]);  
+        }  
+          
+        // Автопрокрутка  
+        if (autoScroll) {  
+            consoleDisplay.scrollTop = consoleDisplay.scrollHeight;  
+        }  
+    }   
+      
+    function clearConsole() {  
+        consoleDisplay.innerHTML = '';  
+    }  
+      
+    function toggleAutoScroll() {  
+        autoScroll = !autoScroll;  
+        const btn = document.getElementById('scrollBtn');  
+        if (autoScroll) {  
+            btn.innerHTML = '<i class="feather icon-arrow-down"></i> {{ _("Auto-scroll: ON") }}';  
+        } else {  
+            btn.innerHTML = '<i class="feather icon-pause"></i> {{ _("Auto-scroll: OFF") }}';  
+        }  
+    }  
+      
+    function toggleMonitoring() {  
+        fetch('/admin/ConsoleMonitor/toggle', {  
+            method: 'POST',  
+            headers: {  
+                'Content-Type': 'application/json',  
+            }  
+        })  
+        .then(response => response.json())  
+        .then(data => {  
+            if (data.status === 'ok') {  
+                const statusBadge = document.getElementById('status-badge');  
+                const toggleBtn = document.getElementById('toggleBtn');  
+                  
+                if (data.monitoring) {  
+                    statusBadge.textContent = '{{ _("ACTIVE") }}';  
+                    statusBadge.className = 'monitoring-status monitoring-active';  
+                    toggleBtn.innerHTML = '<i class="feather icon-pause"></i> {{ _("Stop") }}';  
+                } else {  
+                    statusBadge.textContent = '{{ _("INACTIVE") }}';  
+                    statusBadge.className = 'monitoring-status monitoring-inactive';  
+                    toggleBtn.innerHTML = '<i class="feather icon-play"></i> {{ _("Start") }}';  
+                }  
+            }  
+        })  
+        .catch(error => {  
+            console.error('Error:', error);  
+        });  
+    }  
+    socket.emit('subscribeData',["ConsoleMonitor"]);
+</script>  
+{% endblock javascripts %}
