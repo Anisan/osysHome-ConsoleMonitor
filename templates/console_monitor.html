@@ -114,7 +114,8 @@
 </div>  
 {% endblock %}  
   
-{% block javascripts %}  
+{% block javascripts %}
+{{ super() }}
 <script>  
     let autoScroll = true;  
     const consoleDisplay = document.getElementById('console-display');  
